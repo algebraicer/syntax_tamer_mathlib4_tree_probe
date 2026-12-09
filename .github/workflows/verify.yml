@@ -1,0 +1,55 @@
+name: verify
+on:
+  workflow_dispatch:
+    inputs:
+      bin_tag:
+        description: Release tag in syntax_tamer_mathlib4_bin
+        required: true
+        default: v0.1.0
+      truth_tag:
+        description: Release tag of the ground truth in this repository
+        required: true
+        default: truth-v0.1.0
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        package: [Mathlib, aesop, batteries, Cli, importGraph, LeanSearchClient, plausible, proofwidgets, Qq]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/create-github-app-token@v1
+        id: app
+        with:
+          app-id: ${{ secrets.APP_ID }}
+          private-key: ${{ secrets.APP_PRIVATE_KEY }}
+          owner: algebraicer
+          repositories: syntax_tamer_mathlib4_bin
+      - name: Fetch binary
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+        run: |
+          gh release download "${{ inputs.bin_tag }}" --repo algebraicer/syntax_tamer_mathlib4_bin --pattern 'tree_dump-linux-x86_64*'
+          sha256sum -c tree_dump-linux-x86_64.sha256
+          chmod +x tree_dump-linux-x86_64
+      - name: Fetch ground truth
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download "${{ inputs.truth_tag }}" --repo "${{ github.repository }}" --pattern '${{ matrix.package }}.tar.zst*'
+          sha256sum -c ${{ matrix.package }}.tar.zst.sha256
+          mkdir truth && tar --zstd -xf ${{ matrix.package }}.tar.zst -C truth
+      - name: Fetch Mathlib and Lean
+        run: |
+          curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh | sh -s -- -y --default-toolchain leanprover/lean4:v4.33.1
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+          git clone https://github.com/leanprover-community/mathlib4 mathlib
+          cd mathlib && git checkout 0df444a360eaa60ab8c11dca51a86af692955474
+          lake exe cache get || true
+      - name: Verify
+        run: |
+          export LEAN_MATHLIB="$PWD/mathlib"
+          export LEAN_UPSTREAM="$(lean --print-prefix)/src/lean"
+          if [ "${{ matrix.package }}" = Mathlib ]; then root="$LEAN_MATHLIB/Mathlib"; else root="$LEAN_MATHLIB/.lake/packages/${{ matrix.package }}"; fi
+          python3 scripts/verify.py "${{ matrix.package }}" "$root" truth "$PWD/tree_dump-linux-x86_64" 2
