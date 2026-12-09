@@ -1,0 +1,45 @@
+name: setup-mathlib
+description: Install elan and prepare Mathlib. Restores from cache; on a miss, builds it from scratch and optionally saves it.
+
+inputs:
+  sha:
+    description: Mathlib commit SHA
+    required: true
+  save:
+    description: Save the cache after a miss (used by the setup job only)
+    default: "false"
+
+runs:
+  using: composite
+  steps:
+    - id: restore
+      uses: actions/cache/restore@v6
+      with:
+        path: |
+          ~/.elan
+          mathlib
+          !mathlib/.git
+        key: mathlib-${{ runner.os }}-${{ inputs.sha }}
+    - name: Install elan and Mathlib (cache miss)
+      if: steps.restore.outputs.cache-hit != 'true'
+      shell: bash
+      env:
+        MATHLIB_SHA: ${{ inputs.sha }}
+      run: |
+        curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh | sh -s -- -y --default-toolchain none
+        export PATH="$HOME/.elan/bin:$PATH"
+        git clone https://github.com/leanprover-community/mathlib4 mathlib
+        cd mathlib && git checkout "$MATHLIB_SHA"
+        lake exe cache get
+    - name: Save cache
+      if: steps.restore.outputs.cache-hit != 'true' && inputs.save == 'true'
+      uses: actions/cache/save@v6
+      with:
+        path: |
+          ~/.elan
+          mathlib
+          !mathlib/.git
+        key: mathlib-${{ runner.os }}-${{ inputs.sha }}
+    - name: Add elan to PATH
+      shell: bash
+      run: echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
