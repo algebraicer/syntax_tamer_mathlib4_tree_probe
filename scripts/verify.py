@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Compares the output of the tree_dump binary with the ground truth, file by file.
 
-usage: verify.py <package> <package-root> <truth-dir> <tree_dump-binary> [jobs]
+usage: verify.py <package> <package-root> <truth-dir> <tree_dump-binary> [jobs [shard shards]]
   truth-dir holds <package>/<relative path>.txt (CMD lines of Lean's syntax trees).
   env: LEAN_UPSTREAM, LEAN_MATHLIB (passed through to tree_dump)
 Success (exit 0) only if every ground-truth file is matched: mismatch 0, missing 0.
@@ -14,6 +14,10 @@ def main():
         sys.exit(__doc__)
     pkg, root, truth, binary = sys.argv[1:5]
     jobs = int(sys.argv[5]) if len(sys.argv) > 5 else 1
+    shard = int(sys.argv[6]) if len(sys.argv) > 6 else 0
+    shards = int(sys.argv[7]) if len(sys.argv) > 7 else 1
+    if shards < 1 or not 0 <= shard < shards:
+        sys.exit('invalid shard/shards')
     base = os.path.join(truth, pkg)
     rels = []
     for d, _, fs in os.walk(base):
@@ -21,6 +25,7 @@ def main():
             if f.endswith('.lean.txt'):
                 rels.append(os.path.relpath(os.path.join(d, f), base)[:-4])
     rels.sort()
+    rels = rels[shard::shards]
 
     def check(rel):
         want = open(os.path.join(base, rel + '.txt'), encoding='utf-8').read()
@@ -46,7 +51,8 @@ def main():
             if st != 'match':
                 bad.append(f'{st}\t{rel}\t{info}')
     total = len(rels)
-    with open(f'{pkg}.mismatch.txt', 'w', encoding='utf-8') as f:
+    out = f'{pkg}.mismatch.txt' if shards == 1 else f'{pkg}.{shard}.mismatch.txt'
+    with open(out, 'w', encoding='utf-8') as f:
         f.write('\n'.join(bad) + ('\n' if bad else ''))
     print(f'{pkg}: matched {counts["match"]}/{total}, mismatch {counts["mismatch"]}, missing {counts["missing"]}')
     ok = total > 0 and counts['match'] == total

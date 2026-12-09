@@ -11,15 +11,60 @@ on:
         description: Release tag of the ground truth in algebraicer/mathlib4_syntax_tree
         required: true
         default: mathlib-v4.33.1-0df444a360-syntax-tree-truth
+      shards:
+        description: Number of shards for Mathlib
+        required: true
+        default: "80"
 
 permissions:
   contents: read
 
-env:
-  MATHLIB_SHA: 0df444a360eaa60ab8c11dca51a86af692955474
-
 jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.m.outputs.matrix }}
+      sha: ${{ steps.r.outputs.sha }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - id: r
+        name: Resolve Mathlib from lean-toolchain
+        run: |
+          set -euo pipefail
+          tc="$(tr -d '[:space:]' < lean-toolchain)"
+          ver="${tc##*:}"
+          case "$ver" in v[0-9]*) ;; *) echo "unexpected lean-toolchain: $tc" >&2; exit 1 ;; esac
+          refs="$(git ls-remote https://github.com/leanprover-community/mathlib4.git "refs/tags/$ver" "refs/tags/$ver^{}")"
+          sha="$(printf '%s\n' "$refs" | awk '/\^\{\}$/ {p=$1} !/\^\{\}$/ && NF {l=$1} END {print (p != "" ? p : l)}')"
+          if ! [[ "$sha" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "Mathlib tag not found: $ver" >&2; exit 1
+          fi
+          mtc="$(curl -sSf "https://raw.githubusercontent.com/leanprover-community/mathlib4/$sha/lean-toolchain" | tr -d '[:space:]')"
+          if [ "$mtc" != "$tc" ]; then
+            echo "toolchain mismatch: repo=$tc mathlib@$sha=$mtc" >&2; exit 1
+          fi
+          echo "lean-toolchain: $tc"
+          echo "Mathlib tag $ver -> $sha"
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+      - id: m
+        env:
+          SHARDS: ${{ inputs.shards }}
+        run: |
+          python3 - << 'PY' >> "$GITHUB_OUTPUT"
+          import json, os
+          n = int(os.environ["SHARDS"])
+          if n < 1:
+              raise SystemExit("shards must be >= 1")
+          deps = ["aesop","batteries","Cli","importGraph","LeanSearchClient","plausible","proofwidgets","Qq"]
+          inc = [{"package": p, "idx": 0, "cnt": 1} for p in deps]
+          inc += [{"package": "Mathlib", "idx": i, "cnt": n} for i in range(n)]
+          print("matrix=" + json.dumps({"include": inc}))
+          PY
+
   setup:
+    needs: plan
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
@@ -28,24 +73,23 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/setup-mathlib
         with:
-          sha: ${{ env.MATHLIB_SHA }}
+          sha: ${{ needs.plan.outputs.sha }}
           save: "true"
 
   verify:
-    needs: setup
+    needs: [plan, setup]
     runs-on: ubuntu-latest
     timeout-minutes: 350
     strategy:
       fail-fast: false
-      matrix:
-        package: [Mathlib, aesop, batteries, Cli, importGraph, LeanSearchClient, plausible, proofwidgets, Qq]
+      matrix: ${{ fromJson(needs.plan.outputs.matrix) }}
     steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup-mathlib
         with:
-          sha: ${{ env.MATHLIB_SHA }}
+          sha: ${{ needs.plan.outputs.sha }}
       - uses: actions/create-github-app-token@v1
         id: app
         with:
@@ -73,10 +117,12 @@ jobs:
       - name: Verify
         env:
           PKG: ${{ matrix.package }}
+          SHARD: ${{ matrix.idx }}
+          SHARDS: ${{ matrix.cnt }}
         run: |
           export PATH="$HOME/.elan/bin:$PATH"
           export LEAN_MATHLIB="$PWD/mathlib"
           export LEAN_UPSTREAM="$(cd mathlib && lean --print-prefix)/src/lean"
           if [ "$PKG" = Mathlib ]; then root="$LEAN_MATHLIB/Mathlib"; else root="$LEAN_MATHLIB/.lake/packages/$PKG"; fi
           mkdir -p .cache
-          python3 scripts/verify.py "$PKG" "$root" truth "$PWD/tree_dump-linux-x86_64" 2
+          python3 scripts/verify.py "$PKG" "$root" truth "$PWD/tree_dump-linux-x86_64" 2 "$SHARD" "$SHARDS"
