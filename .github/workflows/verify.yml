@@ -7,9 +7,9 @@ on:
         required: true
         default: v0.1.0
       truth_tag:
-        description: Release tag of the ground truth in this repository
+        description: Release tag of the ground truth in algebraicer/mathlib4_syntax_tree
         required: true
-        default: truth-v0.1.0
+        default: mathlib-v4.33.1-0df444a360-syntax-tree-truth
 jobs:
   verify:
     runs-on: ubuntu-latest
@@ -37,7 +37,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release download "${{ inputs.truth_tag }}" --repo "${{ github.repository }}" --pattern '${{ matrix.package }}.tar.zst*'
+          gh release download "${{ inputs.truth_tag }}" --repo algebraicer/mathlib4_syntax_tree --pattern '${{ matrix.package }}.tar.zst*'
           sha256sum -c ${{ matrix.package }}.tar.zst.sha256
           mkdir truth && tar --zstd -xf ${{ matrix.package }}.tar.zst -C truth
       - name: Fetch Mathlib and Lean
