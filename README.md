@@ -49,32 +49,30 @@ the matching Mathlib commit from the tag and checks that Mathlib's own `lean-too
 
 ## Evidence
 
-Each release contains `evidence.tar.zst` (plus `.sha256`) holding one JSON file per shard with:
+Each release contains `evidence.tar.zst` (plus `.sha256`) holding one JSON file per package (shards merged,
+`files[]` sorted by path) with:
 
 - `result` (PASS/FAIL) and `counts` (total, match, mismatch, missing)
+- `jobs`: number of parallel `tree_dump` jobs per shard
 - `tree_dump` and `archive`: size in bytes and SHA-256 of the binary and of `mathlib-archive.bin`
-- `files[]`: per-file `status` and `parse_ns` (time reported by `tree_dump` for that file, in nanoseconds)
-- `total_parse_ns` (sum over the shard's files) and `wall_ns` (wall-clock time of the shard's comparison)
+- `files[]`: per-file `status` and `parse_ns`
+- `total_parse_ns`: sum of `parse_ns` over all files of the package
 
-`parse_ns` is measured inside `tree_dump` around the processing of one file (reading the source through
-parsing its commands); writing the output is not included. Only parsing is involved: nothing is elaborated.
+`parse_ns` is the time `tree_dump` reports for one file, in nanoseconds: from reading the source to having
+the syntax trees of all its commands. Writing the output is not included.
 
-## What the timings mean
+## Comparing with Lean
 
-Latest successful runs, duration measured from the GitHub Actions API (run start to last update):
+Both sides record the time needed to obtain the syntax trees, so compare `total_parse_ns` per package.
+The values are not repeated here; read them from the evidence of each release:
 
-| Workflow | Run | Duration |
+| Side | Releases | Asset |
 |---|---|---|
-| `mathlib4_syntax_tree` / generate (ground truth from Lean) | 48312473808 | 48.9 min |
-| `syntax_tamer_mathlib4_tree_probe` / verify (this repository) | 48479918473 | 3.4 min |
+| Port (this repository) | Releases of this repository, tag `mathlib-<version>-<commit>-syntax-tree-verify` | `evidence.tar.zst` |
+| Lean (ground truth) | Releases of [`algebraicer/mathlib4_syntax_tree`](https://github.com/algebraicer/mathlib4_syntax_tree), tag `mathlib-<version>-<commit>-syntax-tree-truth` | `evidence.tar.zst` |
 
-The two workflows do different work. The ground truth is produced by running Lean on every file, which
-needs a Lean and Mathlib environment with the dependency packages built. This workflow needs only sources
-and the port's binary, so the comparison shows how long it takes the port to reproduce Lean's syntax
-trees versus obtaining them from Lean.
-
-These are workflow durations, not a controlled benchmark: shard counts, runner setup and download time
-differ between the two. For parse cost alone, use `parse_ns` / `total_parse_ns` in the evidence.
+The Lean evidence additionally records `mathlib_dir.bytes`: the size of the built Mathlib directory including
+all `.olean` files, i.e. the disk space needed to set up the environment for parsing.
 
 ## Limits
 
