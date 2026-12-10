@@ -90,7 +90,7 @@ jobs:
       - uses: ./.github/actions/setup-mathlib
         with:
           sha: ${{ needs.plan.outputs.sha }}
-      - uses: actions/create-github-app-token@v1
+      - uses: actions/create-github-app-token@v3
         id: app
         with:
           app-id: ${{ secrets.APP_ID }}
