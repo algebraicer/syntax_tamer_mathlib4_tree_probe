@@ -63,16 +63,36 @@ the syntax trees of all its commands. Writing the output is not included.
 
 ## Comparing with Lean
 
-Both sides record the time needed to obtain the syntax trees, so compare `total_parse_ns` per package.
-The values are not repeated here; read them from the evidence of each release:
+Both sides record the time needed to obtain the syntax trees of a file, so `total_parse_ns` is directly
+comparable per package. For Lean, `parse_ns` is one `lean --run` invocation per file, which includes
+starting Lean and importing the built Mathlib (`.olean` files), both of which Lean needs in order to parse.
 
-| Side | Releases | Asset |
+The evidence of each side is published as `evidence.tar.zst` in the releases of:
+
+| Side | Releases | Tag |
 |---|---|---|
-| Port (this repository) | Releases of this repository, tag `mathlib-<version>-<commit>-syntax-tree-verify` | `evidence.tar.zst` |
-| Lean (ground truth) | Releases of [`algebraicer/mathlib4_syntax_tree`](https://github.com/algebraicer/mathlib4_syntax_tree), tag `mathlib-<version>-<commit>-syntax-tree-truth` | `evidence.tar.zst` |
+| Port (this repository) | this repository | `mathlib-<version>-<commit>-syntax-tree-verify` |
+| Lean (ground truth) | [`algebraicer/mathlib4_syntax_tree`](https://github.com/algebraicer/mathlib4_syntax_tree) | `mathlib-<version>-<commit>-syntax-tree-truth` |
 
-The Lean evidence additionally records `mathlib_dir.bytes`: the size of the built Mathlib directory including
-all `.olean` files, i.e. the disk space needed to set up the environment for parsing.
+Measured values for `mathlib-v4.33.1-0df444a360` (ratio = Lean / port):
+
+| package | lean_s | port_s | time | lean_env_GB | port_env_MB | env |
+|---|---:|---:|---:|---:|---:|---:|
+| Cli | 12.00 | 10.84 | 1x | 8.109 | 67.7 | 120x |
+| LeanSearchClient | 826.21 | 5.02 | 165x | 8.109 | 68.5 | 118x |
+| Mathlib | 32902.15 | 2393.24 | 14x | 8.109 | 95.6 | 85x |
+| Qq | 44.20 | 5.79 | 8x | 8.109 | 95.6 | 85x |
+| aesop | 431.01 | 93.78 | 5x | 8.109 | 69.1 | 117x |
+| batteries | 445.37 | 76.87 | 6x | 8.109 | 68.3 | 119x |
+| importGraph | 64.70 | 64.75 | 1x | 8.109 | 67.6 | 120x |
+| plausible | 56.40 | 7.49 | 8x | 8.109 | 68.4 | 119x |
+| proofwidgets | 80.79 | 72.41 | 1x | 8.109 | 68.5 | 118x |
+| **TOTAL** | **34862.83** | **2730.20** | **13x** | | | |
+
+- `lean_s` / `port_s`: `total_parse_ns` in seconds.
+- `lean_env_GB`: `mathlib_dir.bytes` of the Lean evidence, i.e. the built Mathlib directory including all
+  `.olean` files (the disk space needed to set up the environment for parsing). It is the same for all packages.
+- `port_env_MB`: `tree_dump.bytes + archive.bytes` of the port evidence (measured after the run).
 
 ## Limits
 
