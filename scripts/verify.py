@@ -52,6 +52,8 @@ def main():
         else:
             cur, buf = None, []
             for line in r.stdout.splitlines(keepends=True):
+                if line.startswith('TIME ') and cur is not None and not buf:
+                    continue
                 if line.startswith('FILE '):
                     if cur is not None:
                         outs[cur] = ''.join(buf)
