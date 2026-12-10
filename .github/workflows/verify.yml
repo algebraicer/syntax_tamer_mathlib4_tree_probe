@@ -102,8 +102,9 @@ jobs:
           GH_TOKEN: ${{ steps.app.outputs.token }}
           BIN_TAG: ${{ inputs.bin_tag }}
         run: |
-          gh release download "$BIN_TAG" --repo algebraicer/syntax_tamer_mathlib4_bin --pattern 'tree_dump-linux-x86_64*'
+          gh release download "$BIN_TAG" --repo algebraicer/syntax_tamer_mathlib4_bin --pattern 'tree_dump-linux-x86_64*' --pattern 'mathlib-archive.bin*'
           sha256sum -c tree_dump-linux-x86_64.sha256
+          sha256sum -c mathlib-archive.bin.sha256
           chmod +x tree_dump-linux-x86_64
       - name: Fetch ground truth
         env:
@@ -123,6 +124,7 @@ jobs:
           export PATH="$HOME/.elan/bin:$PATH"
           export LEAN_MATHLIB="$PWD/mathlib"
           export LEAN_UPSTREAM="$(cd mathlib && lean --print-prefix)/src/lean"
+          export LEAN_ARCHIVE="$PWD/mathlib-archive.bin"
           if [ "$PKG" = Mathlib ]; then root="$LEAN_MATHLIB/Mathlib"; else root="$LEAN_MATHLIB/.lake/packages/$PKG"; fi
           mkdir -p .cache
           python3 scripts/verify.py "$PKG" "$root" truth "$PWD/tree_dump-linux-x86_64" 2 "$SHARD" "$SHARDS"
