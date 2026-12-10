@@ -140,7 +140,7 @@ jobs:
           if [ "$PKG" = Mathlib ]; then root="$LEAN_MATHLIB/Mathlib"; else root="$LEAN_MATHLIB/.lake/packages/$PKG"; fi
           cargo build --release --manifest-path verifier/Cargo.toml
           mkdir -p evidence
-          verifier/target/release/verifier "$PKG" "$root" "truth/$PKG" "$PWD/tree_dump-linux-x86_64" 2 "$SHARD" "$SHARDS" \
+          verifier/target/release/verifier "$PKG" "$root" truth "$PWD/tree_dump-linux-x86_64" 2 "$SHARD" "$SHARDS" \
             --archive "$LEAN_ARCHIVE" --evidence "evidence/$PKG.$SHARD.json"
       - uses: actions/upload-artifact@v7
         if: always()
