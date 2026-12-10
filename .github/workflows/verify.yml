@@ -15,6 +15,10 @@ on:
         description: Number of shards for Mathlib
         required: true
         default: "80"
+      suffix:
+        description: Optional release-tag suffix (needed to re-publish the same Mathlib version, e.g. rev2)
+        required: false
+        default: ""
 
 permissions:
   contents: read
@@ -25,6 +29,7 @@ jobs:
     outputs:
       matrix: ${{ steps.m.outputs.matrix }}
       sha: ${{ steps.r.outputs.sha }}
+      ver: ${{ steps.r.outputs.ver }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -48,6 +53,7 @@ jobs:
           echo "lean-toolchain: $tc"
           echo "Mathlib tag $ver -> $sha"
           echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          echo "ver=$ver" >> "$GITHUB_OUTPUT"
       - id: m
         env:
           SHARDS: ${{ inputs.shards }}
@@ -132,5 +138,45 @@ jobs:
           export LEAN_UPSTREAM="$PWD/lean4/src"
           export LEAN_ARCHIVE="$PWD/mathlib-archive.bin"
           if [ "$PKG" = Mathlib ]; then root="$LEAN_MATHLIB/Mathlib"; else root="$LEAN_MATHLIB/.lake/packages/$PKG"; fi
-          mkdir -p .cache
-          python3 scripts/verify.py "$PKG" "$root" truth "$PWD/tree_dump-linux-x86_64" 2 "$SHARD" "$SHARDS"
+          cargo build --release --manifest-path verifier/Cargo.toml
+          mkdir -p evidence
+          verifier/target/release/verifier "$PKG" "$root" "truth/$PKG" "$PWD/tree_dump-linux-x86_64" 2 "$SHARD" "$SHARDS" \
+            --archive "$LEAN_ARCHIVE" --evidence "evidence/$PKG.$SHARD.json"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: evidence-${{ matrix.package }}-${{ matrix.idx }}
+          path: evidence
+
+  pack:
+    needs: [plan, verify]
+    if: always() && needs.plan.result == 'success'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      MATHLIB_SHA: ${{ needs.plan.outputs.sha }}
+      MATHLIB_VER: ${{ needs.plan.outputs.ver }}
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          path: parts
+      - name: Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SUFFIX: ${{ inputs.suffix }}
+          REPO: ${{ github.repository }}
+        run: |
+          if ! [[ "$SUFFIX" =~ ^[A-Za-z0-9._-]*$ ]]; then
+            echo "suffix may contain only [A-Za-z0-9._-]" >&2; exit 1
+          fi
+          tag="mathlib-${MATHLIB_VER}-${MATHLIB_SHA:0:10}-syntax-tree-verify"
+          if [ -n "$SUFFIX" ]; then tag="$tag-$SUFFIX"; fi
+          mkdir rel
+          for d in parts/*; do cp "$d"/*.json rel/; done
+          (cd rel && tar --zstd -cf ../evidence.tar.zst .)
+          mkdir out
+          mv evidence.tar.zst out/
+          (cd out && sha256sum evidence.tar.zst > evidence.tar.zst.sha256)
+          echo "release tag: $tag"
+          gh release create "$tag" out/* --repo "$REPO" --title "$tag" --notes "Verification evidence for Mathlib $MATHLIB_VER (commit $MATHLIB_SHA)"
