@@ -97,5 +97,4 @@ Measured values for `mathlib-v4.33.1-0df444a360` (ratio = Lean / port):
 ## Limits
 
 - The port is closed source; the binary can only be downloaded from the private release.
-- Only the syntax trees (`CMD` lines) are compared, not messages or elaboration results.
 - Results apply to the Lean and Mathlib versions of the release they belong to.
